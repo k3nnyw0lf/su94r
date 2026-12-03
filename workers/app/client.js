@@ -10,7 +10,7 @@
 // (X-Su94r-Lang).
 (() => {
   'use strict';
-  const K = { token: 'su94rScreenToken', role: 'su94rShared', ns: 'su94rNsToken', last: 'su94rAppLast', me: 'su94rAppMe', tab: 'su94rAppTab', pid: 'su94rAppPid', range: 'su94rAppRange', days: 'su94rAppDays', lang: 'su94rAppLang', card: 'su94rAppCard', queue: 'su94rAppQueue', cal: 'su94rAppCal', wunit: 'su94rAppWeightUnit', tzSkip: 'su94rAppTzSkip', medals: 'su94rAppMedals' };
+  const K = { token: 'su94rScreenToken', role: 'su94rShared', ns: 'su94rNsToken', last: 'su94rAppLast', me: 'su94rAppMe', tab: 'su94rAppTab', pid: 'su94rAppPid', range: 'su94rAppRange', days: 'su94rAppDays', lang: 'su94rAppLang', card: 'su94rAppCard', queue: 'su94rAppQueue', cal: 'su94rAppCal', wunit: 'su94rAppWeightUnit', tzSkip: 'su94rAppTzSkip', medals: 'su94rAppMedals', installSkip: 'su94rAppInstallSkip' };
   const mem = {};
   const store = {
     get(k) { try { return localStorage.getItem(k); } catch (e) { return k in mem ? mem[k] : null; } },
@@ -21,6 +21,8 @@
   const $ = (id) => document.getElementById(id);
   const MIN = 60e3, HOUR = 3600e3, DAY = 864e5;
   const ARROW = ['', '↓', '↘', '→', '↗', '↑'];
+  const ANDROID_APK = 'https://github.com/k3nnyw0lf/su94r/releases/latest/download/su94r-android.apk';
+  const IOS_STORE = 'https://apps.apple.com/app/id6841257277';
 
   // ---------- language ----------
   const ES = {
@@ -231,6 +233,18 @@
     'An hour after each time, if nothing is logged, a reminder with “Taken”. su94r cannot sign in to Fullscript; reorder there.': 'Una hora después de cada hora, si no se registró nada, un recordatorio con “Tomada”. su94r no puede iniciar sesión en Fullscript; vuelve a pedir allí.',
     'runs out {date}': 'se acaba el {date}', 'Running out soon': 'Se acaban pronto', '{name}: runs out {date}': '{name}: se acaba el {date}', '{name}: ran out {date}': '{name}: se acabó el {date}',
     '{n} g of carbs': '{n} g de carbohidratos', '{n} unit of {k} insulin': '{n} unidad de insulina {k}', '{n} units of {k} insulin': '{n} unidades de insulina {k}', '{n} g carbs': '{n} g carbohidratos',
+    // 1-tap install banner
+    'Install su94r on this phone': 'Instalar su94r en este teléfono',
+    'Install su94r on this iPhone': 'Instalar su94r en este iPhone',
+    '1-tap install — no store wait or TestFlight.': 'Instalación en 1 toque — sin espera de tienda ni TestFlight.',
+    'Download Android App (APK)': 'Descargar App Android (APK)',
+    'Install Web App (1 Tap)': 'Instalar App Web (1 toque)',
+    'Get Native iPhone App': 'Obtener App Nativa de iPhone',
+    'Instant full-screen app (no TestFlight): tap <b>Share ⬆️</b> → <b>Add to Home Screen</b>.': 'App instantánea en pantalla completa (sin TestFlight): toca <b>Compartir ⬆️</b> → <b>Agregar a inicio</b>.',
+    'Tap the downloaded APK to install the full native app with widgets and watch support.': 'Toca el archivo APK descargado para instalar la app nativa completa con widgets y reloj.',
+    'Or tap Chrome <b>⋮</b> → <b>Install app</b> for instant home-screen mode.': 'O toca Chrome <b>⋮</b> → <b>Instalar app</b> para modo instantáneo en la pantalla de inicio.',
+    'Native iPhone app adds Dynamic Island, widgets and Apple Watch once approved.': 'La app nativa de iPhone agrega Dynamic Island, widgets y Apple Watch cuando esté aprobada.',
+    'Want the full native app too?': '¿También quieres la app nativa completa?',
   };
   const S = {
     me: null, live: null, liveAt: 0, online: true, recent: null,
@@ -338,16 +352,88 @@
     if (j.nsToken) store.set(K.ns, j.nsToken);
     S.justLinked = true;
   }
+  function installEnv() {
+    const ua = navigator.userAgent || '';
+    return {
+      standalone: (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true,
+      ios: /iphone|ipad|ipod/i.test(ua),
+      android: /android/i.test(ua),
+    };
+  }
+  function installBannerHtml() {
+    const env = installEnv();
+    if (env.standalone || store.get(K.installSkip) === '1') return '';
+    if (env.android) {
+      return card('<h2>' + t('Install su94r on this phone') + '</h2>' +
+        '<p class="small">' + t('1-tap install — no store wait or TestFlight.') + '</p>' +
+        '<div class="row">' +
+        '<a class="btn" href="' + ANDROID_APK + '" rel="noopener noreferrer">' + t('Download Android App (APK)') + '</a>' +
+        (S.installEvt ? '<button class="btn ghost" id="install">' + t('Install Web App (1 Tap)') + '</button>' : '') +
+        '<button class="btn ghost" id="installSkip">' + t('Not now') + '</button>' +
+        '</div>' +
+        (!S.installEvt ? '<p class="note">' + t('Or tap Chrome <b>⋮</b> → <b>Install app</b> for instant home-screen mode.') + '</p>' : ''), 'medalc');
+    }
+    if (env.ios) {
+      return card('<h2>' + t('Install su94r on this iPhone') + '</h2>' +
+        '<p class="small">' + t('Instant full-screen app (no TestFlight): tap <b>Share ⬆️</b> → <b>Add to Home Screen</b>.') + '</p>' +
+        '<div class="row">' +
+        '<a class="btn" href="' + IOS_STORE + '" target="_blank" rel="noopener noreferrer">' + t('Get Native iPhone App') + '</a>' +
+        '<button class="btn ghost" id="installSkip">' + t('Not now') + '</button>' +
+        '</div>' +
+        '<p class="note">' + t('Native iPhone app adds Dynamic Island, widgets and Apple Watch once approved.') + '</p>', 'medalc');
+    }
+    if (S.installEvt) {
+      return card('<h2>' + t('Install su94r') + '</h2>' +
+        '<p class="small">' + t('Put su94r on the home screen like any app.') + '</p>' +
+        '<div class="row"><button class="btn" id="install">' + t('Install su94r') + '</button><button class="btn ghost" id="installSkip">' + t('Not now') + '</button></div>', 'medalc');
+    }
+    return '';
+  }
+  function installMoreHtml() {
+    const env = installEnv();
+    if (env.standalone) {
+      const nativeBtn = env.android
+        ? '<p class="small muted" style="margin-top:8px">' + t('Want the full native app too?') + '</p><p><a class="btn ghost" href="' + ANDROID_APK + '" rel="noopener noreferrer">' + t('Download Android App (APK)') + '</a></p>'
+        : env.ios
+          ? '<p class="small muted" style="margin-top:8px">' + t('Want the full native app too?') + '</p><p><a class="btn ghost" href="' + IOS_STORE + '" target="_blank" rel="noopener noreferrer">' + t('Get Native iPhone App') + '</a></p>'
+          : '';
+      return '<p>' + t('Installed. Open su94r from the home screen.') + '</p>' + nativeBtn;
+    }
+    if (env.android) {
+      return '<p>' + t('1-tap install — no store wait or TestFlight.') + '</p>' +
+        '<div class="row">' +
+        '<a class="btn" href="' + ANDROID_APK + '" rel="noopener noreferrer">' + t('Download Android App (APK)') + '</a>' +
+        (S.installEvt ? '<button class="btn ghost" id="install">' + t('Install Web App (1 Tap)') + '</button>' : '') +
+        '</div>' +
+        '<p class="note">' + t('Tap the downloaded APK to install the full native app with widgets and watch support.') +
+        (!S.installEvt ? ' ' + t('Or tap Chrome <b>⋮</b> → <b>Install app</b> for instant home-screen mode.') : '') + '</p>';
+    }
+    if (env.ios) {
+      return '<p>' + t('Instant full-screen app (no TestFlight): tap <b>Share ⬆️</b> → <b>Add to Home Screen</b>.') + '</p>' +
+        '<div class="row"><a class="btn" href="' + IOS_STORE + '" target="_blank" rel="noopener noreferrer">' + t('Get Native iPhone App') + '</a></div>' +
+        '<p class="note">' + t('Native iPhone app adds Dynamic Island, widgets and Apple Watch once approved.') + '</p>';
+    }
+    return S.installEvt
+      ? '<p>' + t('Put su94r on the home screen like any app.') + '</p><button class="btn" id="install">' + t('Install su94r') + '</button>'
+      : '<p>' + t('In Chrome tap <b>⋮</b>, then <b>Install app</b> or <b>Add to Home screen</b>.') + '</p>';
+  }
   function welcome(problem) {
     $('tabs').hidden = true;
     $('people').hidden = true;
     $('st').textContent = '';
+    const env = installEnv();
+    const directBtn = env.android
+      ? '<p style="margin-top:14px"><a class="btn" href="' + ANDROID_APK + '" rel="noopener noreferrer">' + t('Download Android App (APK)') + '</a></p>'
+      : env.ios
+        ? '<p style="margin-top:14px"><a class="btn ghost" href="' + IOS_STORE + '" target="_blank" rel="noopener noreferrer">' + t('Get Native iPhone App') + '</a></p>'
+        : '';
     main('<div class="welcome"><img src="/app/icon-192.png" alt=""><h2>' + t('su94r on this phone') + '</h2>' +
       (problem ? '<div class="banner stale">' + esc(problem) + '</div>' : '') +
       '<p>' + t('Live glucose, history, logging and your 14-day report, with every computer off.') + '</p>' +
       '<ol><li>' + t('On your computer open <b>su94r Mini → Health vault → Share to another phone</b>.') + '</li>' +
       '<li>' + t('Press <b>My other phone</b> (or <b>A family member\'s phone</b>).') + '</li>' +
       '<li>' + t('Scan the code with this phone\'s camera and open the link.') + '</li></ol>' +
+      directBtn +
       '<p class="muted small">' + t('Linked before on this phone\'s /tv page? Open this app in that same browser.') + '</p>' +
       '<div class="segm" role="group" aria-label="Language" style="max-width:260px;margin:16px auto 0"><button data-lang="en" aria-pressed="' + (S.lang === 'en') + '">English</button><button data-lang="es" aria-pressed="' + (S.lang === 'es') + '">Español</button></div></div>');
   }
@@ -481,6 +567,7 @@
     if (!S.online) html += '<div class="banner off">' + t('Offline · showing the last reading this phone saw') + '</div>';
     if (S.pendingAck) html += card('<h2>' + t('A low alert is waiting') + '</h2><p>' + t('Tap once it is handled; the reminders stop.') + '</p><button class="btn wide" id="ackBtn">' + t('I\'m OK') + '</button>');
     const lowNow = l && !stale && l.mg < L.low;
+    if (!lowNow && !S.pendingAck) html += installBannerHtml();
     const ep = S.recent && S.recent.lows ? S.recent.lows[c.pid] : null;
     const tr = S.recent && S.recent.treating ? S.recent.treating[c.pid] : null;
     const plan = (S.recent && S.recent.plan) || { grams: 15, minutes: 15, text: '' };
@@ -1688,14 +1775,12 @@
   async function renderMore() {
     const role = (S.me && S.me.role) || store.get(K.role) || 'me';
     const ns = store.get(K.ns), base = location.origin;
-    const standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
-    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    const { standalone, ios } = installEnv();
     const copy = (v) => ' <button class="btn ghost" style="padding:4px 10px" data-copy="' + esc(v) + '">' + t('Copy') + '</button>';
-    const install = standalone ? '<p>' + t('Installed. Open su94r from the home screen.') + '</p>'
-      : S.installEvt ? '<p>' + t('Put su94r on the home screen like any app.') + '</p><button class="btn" id="install">' + t('Install su94r') + '</button>'
-        : ios ? '<p>' + t('In Safari tap <b>Share</b>, then <b>Add to Home Screen</b>.') + '</p>' : '<p>' + t('In Chrome tap <b>⋮</b>, then <b>Install app</b> or <b>Add to Home screen</b>.') + '</p>';
+    const install = installMoreHtml();
     let html = '';
     if (S.justLinked) html += '<div class="banner stale" style="margin:0 0 12px">' + t('This phone is linked. Turn on its low alerts below, and install the app.') + '</div>';
+    if (!standalone) html += card('<h2>' + t('Install') + '</h2>' + install, 'medalc');
     const ps = await pushState();
     if (S.tab !== 'more') return;
     let pc = '<h2>' + t('Low alerts in this app') + '</h2>';
@@ -1707,7 +1792,7 @@
     html += card(pc);
     if (role === 'me') { const c = await loadCover(); if (S.tab !== 'more') return; if (c) html += coverCard(c); }
     html += card('<h2>' + t('Language') + '</h2><div class="segm" role="group" aria-label="' + t('Language') + '"><button data-lang="en" aria-pressed="' + (S.lang === 'en') + '">English</button><button data-lang="es" aria-pressed="' + (S.lang === 'es') + '">Español</button></div>');
-    html += card('<h2>' + t('Install') + '</h2>' + install);
+    if (standalone) html += card('<h2>' + t('Install') + '</h2>' + install);
     if (!S.extras) { try { S.extras = await api('share/extras'); } catch (e) { S.extras = {}; } }
     const x = S.extras || {}, a = x.alerts;
     let alerts = '<h2>' + t('Also on ntfy or Telegram') + '</h2>';
@@ -1864,7 +1949,8 @@
         .then(() => { if (S.tab === 'more') renderMore(); });
     }
     else if (el.id === 'print') window.print();
-    else if (el.id === 'install' && S.installEvt) { S.installEvt.prompt(); S.installEvt = null; }
+    else if (el.id === 'install' && S.installEvt) { S.installEvt.prompt(); S.installEvt = null; if (S.tab === 'now') renderNow(); else if (S.tab === 'more') renderMore(); }
+    else if (el.id === 'installSkip') { store.set(K.installSkip, '1'); if (S.tab === 'now') renderNow(); }
     else if (el.id === 'unlink') {
       sheet('<h3>' + t('Unlink this phone?') + '</h3><p>' + t('It stops showing the glucose here. To link it again, scan a new code from su94r Mini.') + '</p>',
         [[t('Unlink'), 'btn warn', () => { closeSheet(); [K.token, K.role, K.ns, K.last, K.me].forEach((k) => store.del(k)); welcome(); }], [t('Cancel'), 'btn ghost', closeSheet]]);
@@ -1879,7 +1965,8 @@
     if (e.target.id === 'otherKind' && e.target.value) { S.log.kind = e.target.value; S.log.amount = 0; S.log.meal = null; renderLog(); }
     if (e.target.id === 'photo' && e.target.files && e.target.files[0]) photo(e.target.files[0]);
   });
-  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); S.installEvt = e; if (S.tab === 'more') renderMore(); });
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); S.installEvt = e; if (S.tab === 'more') renderMore(); else if (S.tab === 'now' && !$('sheet')) renderNow(); });
+  window.addEventListener('appinstalled', () => { S.installEvt = null; store.set(K.installSkip, '1'); if (S.tab === 'more') renderMore(); else if (S.tab === 'now' && !$('sheet')) renderNow(); });
 
   async function boot() {
     chrome();
