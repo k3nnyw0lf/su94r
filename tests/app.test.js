@@ -222,6 +222,8 @@ describe('su94r-proxy: the app files and meal photos', () => {
     const js = await (await proxy.fetch(new Request('https://p.test/app/app.js'), env)).text();
     expect(js).toContain('function reportHtml(d,lang)');
     expect(js).toContain("api('app/log'");
+    expect(js).toContain('https://github.com/k3nnyw0lf/su94r/releases/latest/download/su94r-android.apk');
+    expect(js).toContain('https://apps.apple.com/app/id6841257277');
     const png = await proxy.fetch(new Request('https://p.test/app/icon-192.png'), env);
     expect(png.headers.get('content-type')).toBe('image/png');
     expect([...new Uint8Array(await png.arrayBuffer()).slice(1, 4)].map((c) => String.fromCharCode(c)).join('')).toBe('PNG');
