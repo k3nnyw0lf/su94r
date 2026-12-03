@@ -23,6 +23,55 @@
   const ARROW = ['', '↓', '↘', '→', '↗', '↑'];
   const ANDROID_APK = 'https://github.com/k3nnyw0lf/su94r/releases/latest/download/su94r-android.apk';
   const IOS_STORE = 'https://apps.apple.com/app/id6841257277';
+  const IOS_BETA = 'https://testflight.apple.com/join/axAHR6qc';
+  // Unlimited permanent on-phone history archive (IndexedDB — no 30-day or 90-day cap).
+  const phoneDb = (() => {
+    let dbP = null;
+    const open = () => {
+      if (dbP) return dbP;
+      if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+      dbP = new Promise((res) => {
+        try {
+          const req = indexedDB.open('su94rPhoneArchive', 1);
+          req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains('points')) req.result.createObjectStore('points'); };
+          req.onsuccess = () => res(req.result);
+          req.onerror = () => res(null);
+        } catch (e) { res(null); }
+      });
+      return dbP;
+    };
+    const keyOf = (pid) => String(pid || 'default');
+    async function load(pid) {
+      const db = await open(); if (!db) return [];
+      return new Promise((res) => {
+        try {
+          const r = db.transaction('points', 'readonly').objectStore('points').get(keyOf(pid));
+          r.onsuccess = () => res(Array.isArray(r.result) ? r.result : []);
+          r.onerror = () => res([]);
+        } catch (e) { res([]); }
+      });
+    }
+    async function merge(pid, incoming) {
+      const list = Array.isArray(incoming) ? incoming.filter((p) => Array.isArray(p) && p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1])) : [];
+      const curPts = await load(pid);
+      if (!list.length) return curPts;
+      const map = new Map();
+      for (const p of curPts) map.set(Math.round(p[0] / 1000), [p[0], p[1]]);
+      let changed = false;
+      for (const p of list) {
+        const k = Math.round(p[0] / 1000);
+        if (!map.has(k)) { map.set(k, [p[0], p[1]]); changed = true; }
+      }
+      if (!changed && curPts.length) return curPts;
+      const merged = [...map.values()].sort((a, b) => a[0] - b[0]);
+      const db = await open();
+      if (db) {
+        try { db.transaction('points', 'readwrite').objectStore('points').put(merged, keyOf(pid)); } catch (e) { /* quota */ }
+      }
+      return merged;
+    }
+    return { load, merge };
+  })();
 
   // ---------- language ----------
   const ES = {
@@ -245,11 +294,19 @@
     'Or tap Chrome <b>⋮</b> → <b>Install app</b> for instant home-screen mode.': 'O toca Chrome <b>⋮</b> → <b>Instalar app</b> para modo instantáneo en la pantalla de inicio.',
     'Native iPhone app adds Dynamic Island, widgets and Apple Watch once approved.': 'La app nativa de iPhone agrega Dynamic Island, widgets y Apple Watch cuando esté aprobada.',
     'Want the full native app too?': '¿También quieres la app nativa completa?',
+    'Get Native iPhone App (Beta)': 'App Nativa de iPhone (Beta)',
+    '1 y': '1 a',
+    'All': 'Todo',
+    'Loading all saved readings…': 'Cargando todas las lecturas guardadas…',
+    'All saved glucose history': 'Todo el historial de glucosa guardado',
+    'Saved permanently on this phone: {n} readings (unlimited).': 'Guardado permanentemente en este teléfono: {n} lecturas (sin límite).',
+    'Export all on-phone history (CSV)': 'Exportar todo el historial del teléfono (CSV)',
+    'Parents & legal guardians (18+) can be the main account holder for their diabetic child\'s sensor & device (children under 13 never create their own account).': 'Padres y tutores legales (18+) pueden ser los titulares principales del sensor y dispositivo de su hijo/a con diabetes (menores de 13 nunca crean cuenta propia).',
   };
   const S = {
     me: null, live: null, liveAt: 0, online: true, recent: null,
     tab: store.get(K.tab) || 'now', pid: store.get(K.pid), range: Number(store.get(K.range)) || 6,
-    days: Number(store.get(K.days)) || 14, hist: {}, report: {}, extras: null, dayView: null,
+    days: (() => { const v = store.get(K.days); return v !== null && !Number.isNaN(Number(v)) ? Number(v) : 14; })(), hist: {}, report: {}, extras: null, dayView: null,
     log: { kind: 'rapid', amount: 0, ago: 0, meal: null }, installEvt: null, justLinked: false,
     pendingAck: null, treatGrams: null, meals: null, food: null, scan: null, note: { tags: [], text: '' },
     chk: { ketone: 'blood', label: '', value: '', act: 'walk' }, medsList: null,
@@ -377,7 +434,7 @@
       return card('<h2>' + t('Install su94r on this iPhone') + '</h2>' +
         '<p class="small">' + t('Instant full-screen app (no TestFlight): tap <b>Share ⬆️</b> → <b>Add to Home Screen</b>.') + '</p>' +
         '<div class="row">' +
-        '<a class="btn" href="' + IOS_STORE + '" target="_blank" rel="noopener noreferrer">' + t('Get Native iPhone App') + '</a>' +
+        '<a class="btn" href="' + IOS_BETA + '" target="_blank" rel="noopener noreferrer">' + t('Get Native iPhone App (Beta)') + '</a>' +
         '<button class="btn ghost" id="installSkip">' + t('Not now') + '</button>' +
         '</div>' +
         '<p class="note">' + t('Native iPhone app adds Dynamic Island, widgets and Apple Watch once approved.') + '</p>', 'medalc');
@@ -395,7 +452,7 @@
       const nativeBtn = env.android
         ? '<p class="small muted" style="margin-top:8px">' + t('Want the full native app too?') + '</p><p><a class="btn ghost" href="' + ANDROID_APK + '" rel="noopener noreferrer">' + t('Download Android App (APK)') + '</a></p>'
         : env.ios
-          ? '<p class="small muted" style="margin-top:8px">' + t('Want the full native app too?') + '</p><p><a class="btn ghost" href="' + IOS_STORE + '" target="_blank" rel="noopener noreferrer">' + t('Get Native iPhone App') + '</a></p>'
+          ? '<p class="small muted" style="margin-top:8px">' + t('Want the full native app too?') + '</p><p><a class="btn ghost" href="' + IOS_BETA + '" target="_blank" rel="noopener noreferrer">' + t('Get Native iPhone App (Beta)') + '</a></p>'
           : '';
       return '<p>' + t('Installed. Open su94r from the home screen.') + '</p>' + nativeBtn;
     }
@@ -410,7 +467,7 @@
     }
     if (env.ios) {
       return '<p>' + t('Instant full-screen app (no TestFlight): tap <b>Share ⬆️</b> → <b>Add to Home Screen</b>.') + '</p>' +
-        '<div class="row"><a class="btn" href="' + IOS_STORE + '" target="_blank" rel="noopener noreferrer">' + t('Get Native iPhone App') + '</a></div>' +
+        '<div class="row"><a class="btn" href="' + IOS_BETA + '" target="_blank" rel="noopener noreferrer">' + t('Get Native iPhone App (Beta)') + '</a></div>' +
         '<p class="note">' + t('Native iPhone app adds Dynamic Island, widgets and Apple Watch once approved.') + '</p>';
     }
     return S.installEvt
@@ -425,7 +482,7 @@
     const directBtn = env.android
       ? '<p style="margin-top:14px"><a class="btn" href="' + ANDROID_APK + '" rel="noopener noreferrer">' + t('Download Android App (APK)') + '</a></p>'
       : env.ios
-        ? '<p style="margin-top:14px"><a class="btn ghost" href="' + IOS_STORE + '" target="_blank" rel="noopener noreferrer">' + t('Get Native iPhone App') + '</a></p>'
+        ? '<p style="margin-top:14px"><a class="btn ghost" href="' + IOS_BETA + '" target="_blank" rel="noopener noreferrer">' + t('Get Native iPhone App (Beta)') + '</a></p>'
         : '';
     main('<div class="welcome"><img src="/app/icon-192.png" alt=""><h2>' + t('su94r on this phone') + '</h2>' +
       (problem ? '<div class="banner stale">' + esc(problem) + '</div>' : '') +
@@ -434,6 +491,7 @@
       '<li>' + t('Press <b>My other phone</b> (or <b>A family member\'s phone</b>).') + '</li>' +
       '<li>' + t('Scan the code with this phone\'s camera and open the link.') + '</li></ol>' +
       directBtn +
+      '<p class="muted small">' + t('Parents & legal guardians (18+) can be the main account holder for their diabetic child\'s sensor & device (children under 13 never create their own account).') + '</p>' +
       '<p class="muted small">' + t('Linked before on this phone\'s /tv page? Open this app in that same browser.') + '</p>' +
       '<div class="segm" role="group" aria-label="Language" style="max-width:260px;margin:16px auto 0"><button data-lang="en" aria-pressed="' + (S.lang === 'en') + '">English</button><button data-lang="es" aria-pressed="' + (S.lang === 'es') + '">Español</button></div></div>');
   }
@@ -449,6 +507,14 @@
       const j = await api('screen/data');
       S.live = j; S.liveAt = Date.now(); S.online = true;
       store.set(K.last, JSON.stringify(j));
+      // Permanently archive every live reading in unlimited on-phone IndexedDB.
+      const list = Array.isArray(j.people) && j.people.length ? j.people : [j];
+      list.forEach((p) => {
+        const pid = p.pid || p.patientId || (S.me && S.me.people && S.me.people[0] && S.me.people[0].pid) || 'default';
+        const pts = Array.isArray(p.history) ? p.history.slice() : [];
+        if (p.latest && Number.isFinite(p.latest.t) && Number.isFinite(p.latest.mg)) pts.push([p.latest.t, p.latest.mg]);
+        if (pts.length) phoneDb.merge(pid, pts).catch(() => {});
+      });
     } catch (e) {
       if (!store.get(K.token)) return;
       S.online = false;
@@ -671,26 +737,54 @@
   const rangeBar = (s) => '<div class="bar" aria-label="' + pct(s.inr) + ' ' + t('in range') + '">' + [['b-vl', s.vl], ['b-l', s.lo], ['b-in', s.inr], ['b-h', s.hi], ['b-vh', s.vh]].map((a) => '<span class="' + a[0] + '" style="width:' + (a[1] * 100).toFixed(1) + '%"></span>').join('') + '</div>';
   const kv = (pairs) => '<div class="kv">' + pairs.map((p) => '<div><b>' + p[0] + '</b><span>' + p[1] + '</span></div>').join('') + '</div>';
 
+  async function exportLocalCsv() {
+    const c = cur();
+    const pts = await phoneDb.load(c.pid || 'default');
+    if (!pts.length) { toast(t('No readings saved on this phone yet.')); return; }
+    const rows = ['timestamp_iso,timestamp_ms,mg_dl'];
+    pts.forEach((p) => rows.push(new Date(p[0]).toISOString() + ',' + Math.round(p[0]) + ',' + p[1]));
+    const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'su94r-unlimited-history-' + new Date().toISOString().slice(0, 10) + '.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+
   async function renderHistory() {
     const c = cur();
     const days = S.days;
-    let html = '<div class="segm" role="group" aria-label="' + t('Days shown') + '" style="margin-bottom:12px">' + [1, 7, 14, 30, 90].map((d) => '<button data-days="' + d + '" aria-pressed="' + (days === d) + '">' + (d === 1 ? t('1 day') : t('{n} d', { n: d })) + '</button>').join('') + '</div>';
-    const cached = S.hist[days];
+    const reqDays = days === 0 || days > 90 ? 90 : days;
+    const dayLabelBtn = (d) => (d === 1 ? t('1 day') : d === 365 ? t('1 y') : d === 0 ? t('All') : t('{n} d', { n: d }));
+    let html = '<div class="segm" role="group" aria-label="' + t('Days shown') + '" style="margin-bottom:12px">' + [1, 7, 14, 30, 90, 365, 0].map((d) => '<button data-days="' + d + '" aria-pressed="' + (days === d) + '">' + dayLabelBtn(d) + '</button>').join('') + '</div>';
+    const cached = S.hist[reqDays];
     if (!cached || Date.now() - cached.at > 5 * MIN) {
-      main(html + card('<p class="muted">' + (days === 1 ? t('Loading 1 day of readings…') : t('Loading {n} days of readings…', { n: days })) + '</p>'));
+      main(html + card('<p class="muted">' + (days === 0 ? t('Loading all saved readings…') : days === 1 ? t('Loading 1 day of readings…') : t('Loading {n} days of readings…', { n: days })) + '</p>'));
       try {
-        const [data, nts] = await Promise.all([api('app/history?days=' + days), api('app/notes?days=' + days).catch(() => ({ notes: [] }))]);
-        S.hist[days] = { at: Date.now(), data, notes: nts.notes || [] };
-      } catch (e) { main(html + card('<p>' + esc(e.message) + '</p>')); return; }
+        const [data, nts] = await Promise.all([api('app/history?days=' + reqDays), api('app/notes?days=' + reqDays).catch(() => ({ notes: [] }))]);
+        S.hist[reqDays] = { at: Date.now(), data, notes: nts.notes || [] };
+        if (data && data.points) {
+          for (const [pid, list] of Object.entries(data.points)) {
+            if (Array.isArray(list) && list.length) await phoneDb.merge(pid, list);
+          }
+        }
+      } catch (e) {
+        if (!S.hist[reqDays]) S.hist[reqDays] = { at: Date.now(), data: { points: {} }, notes: [] };
+      }
       if (S.tab !== 'history' || S.days !== days) return;
     }
     const info = c.info || {};
     const low = info.low || 70, high = info.high || 180, units = info.units || 'mg/dL';
-    const pts = (S.hist[days].data.points[c.pid] || []);
+    const srvPts = ((S.hist[reqDays] && S.hist[reqDays].data && S.hist[reqDays].data.points && S.hist[reqDays].data.points[c.pid]) || []);
+    const allLocalPts = await phoneDb.merge(c.pid || 'default', srvPts);
+    if (S.tab !== 'history' || S.days !== days) return;
     const now = Date.now();
+    const from = days === 0 ? (allLocalPts.length ? allLocalPts[0][0] : now - 14 * DAY) : now - days * DAY;
+    const pts = days === 0 ? allLocalPts : allLocalPts.filter((p) => p[0] >= from);
+    const spanDays = Math.max(1, days === 0 ? Math.ceil((now - from) / DAY) : days);
     if (!pts.length) { main(html + card('<p class="muted">' + t('The server has no readings for this period yet. It saves every reading from now on, and su94r Mini on your computer copies its own history once.') + '</p>')); return; }
     const events = S.recent ? S.recent.events.filter((e) => !c.pid || e.p === c.pid) : [];
-    const histNotes = (S.hist[days].notes || []).filter((n) => !c.pid || n.pid === c.pid);
+    const histNotes = ((S.hist[reqDays] && S.hist[reqDays].notes) || []).filter((n) => !c.pid || n.pid === c.pid);
     if (S.dayView) {
       const start = new Date(S.dayView); start.setHours(0, 0, 0, 0);
       const end = Math.min(now, start.getTime() + DAY);
@@ -704,28 +798,29 @@
     }
     await loadTrend();
     if (S.tab !== 'history' || S.days !== days || S.dayView) return;
-    const from = now - days * DAY;
     const s = stats(pts, low, high);
-    const coverage = Math.min(1, s.slots / (days * 96));
+    const coverage = Math.min(1, s.slots / (spanDays * 96));
     const trendHtml = trendCards();
     html += card(kv([[pct(s.inr), t('in range')], [fmt(s.mean, units), t('average')], [s.gmi.toFixed(1) + '%', t('GMI')], [s.lows, t('lows')]]) +
       '<div style="margin-top:12px">' + rangeBar(s) + '</div>' +
       '<p class="muted small" style="margin:6px 0 0">' + esc(t('{b} below · {a} above · readings for {c} of the time', { b: pct(s.vl + s.lo), a: pct(s.hi + s.vh), c: pct(coverage) })) + '</p>' +
-      chart({ pts, from, to: now, low, high, units, events: days <= 2 ? events : [], notes: days <= 7 ? histNotes : [], label: t('Glucose for the last {n} days', { n: days }) }) +
+      chart({ pts, from, to: now, low, high, units, events: spanDays <= 2 ? events : [], notes: spanDays <= 7 ? histNotes : [], label: days === 0 ? t('All saved glucose history') : t('Glucose for the last {n} days', { n: days }) }) +
+      '<p class="note">' + esc(t('Saved permanently on this phone: {n} readings (unlimited).', { n: allLocalPts.length })) + '</p>' +
+      '<p style="margin:8px 0 0"><button class="btn ghost" id="exportLocalBtn">' + t('Export all on-phone history (CSV)') + '</button></p>' +
       (coverage < 0.7 ? '<p class="note">' + esc(t('The server has readings from {day}. Each day fills in more; su94r Mini on your computer also copies the history it has kept.', { day: dayLabel(pts[0][0]) })) + '</p>' : ''));
-    if (days >= 7) {
+    if (spanDays >= 7) {
       const pr = S.patterns && S.patterns.pid === c.pid && S.patterns.lang === S.lang && Date.now() - S.patterns.at < 10 * MIN ? S.patterns : null;
       if (pr) html += card('<h2>' + t('Patterns') + '</h2>' + (pr.data.patterns.length ? '<ul class="pat">' + pr.data.patterns.map((p) => '<li>' + esc(p.text) + '</li>').join('') + '</ul><p class="note">' + t('From the last 14 days. It describes what repeated; it does not advise.') + '</p>' : '<p class="muted">' + esc(pr.data.note || t('No clear patterns yet.')) + '</p>'));
       else { const lang = S.lang; api('app/patterns?pid=' + encodeURIComponent(c.pid)).then((data) => { S.patterns = { pid: c.pid, lang, at: Date.now(), data }; if (S.tab === 'history' && !S.dayView) renderHistory(); }).catch(() => {}); }
     }
-    if (days >= 7) {
+    if (spanDays >= 7) {
       const ins = S.insights && S.insights.pid === c.pid && S.insights.lang === S.lang && Date.now() - S.insights.at < 10 * MIN ? S.insights : null;
       if (ins) html += card('<h2>' + t('Lows and their treatment') + '</h2>' + ins.data.lows.lines.map((x) => '<p class="small">' + esc(x) + '</p>').join('') +
         '<h2 style="margin-top:14px">' + t('Insulin timing and meals') + '</h2>' + ins.data.timing.lines.map((x) => '<p class="small">' + esc(x) + '</p>').join('') + '<p class="note">' + t('From the last 14 days. It describes; it does not advise.') + '</p>');
       else { const lang = S.lang; api('app/insights?pid=' + encodeURIComponent(c.pid)).then((data) => { S.insights = { pid: c.pid, lang, at: Date.now(), data }; if (S.tab === 'history' && !S.dayView) renderHistory(); }).catch(() => {}); }
     }
     html += trendHtml + medalsCard();
-    if (days > 1) {
+    if (spanDays > 1) {
       const byDay = new Map();
       pts.forEach((p) => { const k = dateKey(p[0]); if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(p); });
       const rows = Array.from(byDay.entries()).reverse().map((e) => {
@@ -1884,7 +1979,7 @@
     const d = el.dataset;
     if (d.lang) setLang(d.lang);
     else if (d.range) { S.range = Number(d.range); store.set(K.range, d.range); renderNow(); }
-    else if (d.days) { S.days = Number(d.days); store.set(K.days, d.days); S.dayView = null; renderHistory(); }
+    else if (d.days !== undefined) { S.days = Number(d.days); store.set(K.days, String(S.days)); S.dayView = null; renderHistory(); }
     else if (d.day) { S.dayView = d.day; renderHistory(); }
     else if (d.back) { S.dayView = null; renderHistory(); }
     else if (d.kind) { S.log.kind = d.kind; S.log.amount = 0; S.log.meal = null; S.log.mealName = ''; S.chk.value = ''; S.chk.label = ''; renderLog(); }
@@ -1895,6 +1990,7 @@
     else if (el.id === 'noteBtn') saveNote();
     else if (el.id === 'chkBtn') { el.disabled = true; saveCheck(); }
     else if (el.id === 'exportBtn') exportCsvFile(el);
+    else if (el.id === 'exportLocalBtn') exportLocalCsv();
     else if (d.chkdel) removeCheck(d.chkdel);
     else if (d.ktype) { S.chk.ketone = d.ktype; S.chk.value = ''; S.chk.label = ''; renderLog(); }
     else if (d.klabel) { S.chk.label = d.klabel; renderLog(); }
