@@ -301,6 +301,17 @@
     'All saved glucose history': 'Todo el historial de glucosa guardado',
     'Saved permanently on this phone: {n} readings (unlimited).': 'Guardado permanentemente en este teléfono: {n} lecturas (sin límite).',
     'Export all on-phone history (CSV)': 'Exportar todo el historial del teléfono (CSV)',
+    'IN RANGE': 'EN RANGO',
+    'HIGH': 'ALTA',
+    'LOW': 'BAJA',
+    'URGENT LOW': 'BAJA URGENTE',
+    'STALE': 'SIN SEÑAL',
+    'Glucose Trend': 'Tendencia de Glucosa',
+    'Est. IOB': 'IOB Est.',
+    '~30m Estimate': 'Est. ~30m',
+    'TIR': 'TIR',
+    'Avg': 'Prom.',
+    'Active rapid': 'Rápida activa',
     'Parents & legal guardians (18+) can be the main account holder for their diabetic child\'s sensor & device (children under 13 never create their own account).': 'Padres y tutores legales (18+) pueden ser los titulares principales del sensor y dispositivo de su hijo/a con diabetes (menores de 13 nunca crean cuenta propia).',
   };
   const S = {
@@ -683,25 +694,65 @@
         esc(t(mode.kind === 'exercise' ? 'Low soon warns earlier. Ends at {time}.' : 'A check-in every 4 hours while awake. Ends at {time}.', { time: clock(mode.until) })) + '</div></div>' +
         (S.me && S.me.canLog ? '<button class="btn ghost" data-mode="off">' + t('End') + '</button>' : '') + '</div>');
     }
-    let top = '<div class="big state-' + state + '"><span class="v">' + (l ? fmt(l.mg, units) : '—') + '</span>' +
-      (l && !stale ? '<span class="a" aria-label="' + esc(ARROW_WORD()[l.trend] || '') + '">' + (ARROW[l.trend] || '') + '</span>' : '') + '<span class="u">' + esc(units) + '</span></div>';
-    top += '<div class="sub">' + (people().length > 1 || (c.info && c.info.name) ? esc(c.info ? c.info.name : '') + ' · ' : '') +
-      (l ? (delta != null ? esc(t('{d} in 15 min · ', { d: fmtDelta(delta, units) })) : '') + esc(ago(l.t)) : t('no reading yet')) + '</div>';
-    const io = S.recent && S.recent.iob ? S.recent.iob[c.pid] : null;
-    if (io) top += '<div class="sub">' + esc(t('Active insulin: about {u} u', { u: io.units })) + (io.last ? ' · ' + esc(t('last {what} at {time}', { what: (io.last.amount ? io.last.amount + ' u ' : '') + (KIND()[io.last.kind] || ''), time: clock(io.last.t) })) : '') + '</div>';
+    const winPts = hist.filter((p) => p[0] >= from && p[0] <= now);
+    const nowStats = stats(winPts.length ? winPts : hist, L.low || 70, L.high || 180);
+    const ringPct = nowStats ? Math.max(0.18, Math.min(1, nowStats.inr)) : 0.84;
+    const ringCirc = 490;
+    const ringOff = Math.round(ringCirc * (1 - ringPct));
+    const gradStops = state === 'low' || state === 'urgent'
+      ? ['#FFB4AB', '#FF6B6B', '#E11D48']
+      : state === 'high'
+        ? ['#FFCF8C', '#F3AE3F', '#D9821E']
+        : state === 'stale'
+          ? ['#8B949E', '#6E7681', '#484F58']
+          : ['#5AF0B3', '#34D399', '#14B8A6'];
+    const pillWord = state === 'urgent' ? t('URGENT LOW') : state === 'low' ? t('LOW') : state === 'high' ? t('HIGH') : state === 'stale' ? t('STALE') : t('IN RANGE');
+    let hero = '<div class="oura-hero">' +
+      '<div class="oura-ring-wrap oura-ring-' + state + '">' +
+      '<svg viewBox="0 0 180 180" aria-hidden="true"><defs><linearGradient id="ouraHaloG" x1="0%" y1="0%" x2="100%" y2="100%">' +
+      '<stop offset="0%" stop-color="' + gradStops[0] + '"/><stop offset="50%" stop-color="' + gradStops[1] + '"/><stop offset="100%" stop-color="' + gradStops[2] + '"/>' +
+      '</linearGradient></defs>' +
+      '<circle cx="90" cy="90" r="78" fill="none" stroke="var(--track)" stroke-width="5"/>' +
+      '<circle cx="90" cy="90" r="78" fill="none" stroke="url(#ouraHaloG)" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="' + ringCirc + '" stroke-dashoffset="' + ringOff + '"/>' +
+      '</svg>' +
+      '<div class="oura-ring-center">' +
+      '<span class="oura-val">' + (l ? fmt(l.mg, units) : '—') + '</span>' +
+      '<span class="oura-unit">' + (l && !stale ? '<span class="a" aria-label="' + esc(ARROW_WORD()[l.trend] || '') + '">' + (ARROW[l.trend] || '') + '</span>' : '') + '<span>' + esc(units) + '</span></span>' +
+      '</div></div>' +
+      '<div class="oura-meta">' +
+      (delta != null ? '<span class="oura-delta">' + esc(fmtDelta(delta, units) + ' ' + units) + '</span>' : '') +
+      '<span class="status-pill pill-' + state + '">' + esc(pillWord) + '</span>' +
+      '</div>' +
+      '<div class="sub">' + (people().length > 1 || (c.info && c.info.name) ? esc(c.info ? c.info.name : '') + ' · ' : '') +
+      (l ? esc(ago(l.t)) : t('no reading yet')) + '</div>';
     const goals = S.trend && S.trend.pid === c.pid ? S.trend.goals : null;
-    if (goals && goals.streak >= 2) top += '<div class="sub">' + esc(t('🔥 {n} days in a row at {goal}%+ in range', { n: goals.streak, goal: goals.goal })) + '</div>';
-    if (l && !stale && l.mg < L.low) top += '<div class="banner low">' + esc(t('{what}: below {v} {u}', { what: t(l.mg < 55 ? 'Urgent low' : 'Low'), v: fmt(L.low, units), u: units })) + '</div>';
-    if (stale && l) top += '<div class="banner stale">' + esc(t('No new reading for {t}. The sensor or the phone running LibreLink may be out of range.', { t: ago(l.t).replace(' ago', '').replace('hace ', '') })) + '</div>';
-    top += '<div class="segm" role="group" aria-label="' + t('Hours shown') + '" style="margin-top:14px">' + [3, 6, 12].map((hh) => '<button data-range="' + hh + '" aria-pressed="' + (S.range === hh) + '">' + hh + ' h</button>').join('') + '</div>';
+    if (goals && goals.streak >= 2) hero += '<div class="sub">' + esc(t('🔥 {n} days in a row at {goal}%+ in range', { n: goals.streak, goal: goals.goal })) + '</div>';
+    if (nowStats) {
+      hero += '<div class="oura-stats">' +
+        '<div><span>' + t('TIR') + '</span><b>' + pct(nowStats.inr) + '</b></div>' +
+        '<div><span>' + t('Avg') + '</span><b>' + fmt(nowStats.mean, units) + '</b></div>' +
+        '<div><span>' + t('GMI') + '</span><b>' + nowStats.gmi.toFixed(1) + '%</b></div>' +
+        '</div>';
+    }
+    if (l && !stale && l.mg < L.low) hero += '<div class="banner low" style="width:100%">' + esc(t('{what}: below {v} {u}', { what: t(l.mg < 55 ? 'Urgent low' : 'Low'), v: fmt(L.low, units), u: units })) + '</div>';
+    if (stale && l) hero += '<div class="banner stale" style="width:100%">' + esc(t('No new reading for {t}. The sensor or the phone running LibreLink may be out of range.', { t: ago(l.t).replace(' ago', '').replace('hace ', '') })) + '</div>';
+    hero += '</div>';
+    html += card(hero);
+
+    let trendCard = '<div class="card-head"><h2>' + t('Glucose Trend') + '</h2><span>' + esc(fmt(L.low || 70, units) + ' – ' + fmt(L.high || 180, units) + ' ' + units) + '</span></div>';
     const nowNotes = S.recent && S.recent.notes ? S.recent.notes.filter((n) => !c.pid || n.pid === c.pid) : [];
     const nowMeters = S.recent && S.recent.checks ? S.recent.checks.filter((x) => x.kind === 'meter' && (!c.pid || x.pid === c.pid)) : [];
-    top += chart({ pts: hist, from, to, low: L.low, high: L.high, units, events, notes: nowNotes, meters: nowMeters, est, last: l, label: t('Glucose for the last {n} hours', { n: S.range }) }) + legend();
-    html += card(top);
-    if (est && (est.h30 || est.h60)) {
-      const part = (q, when) => (q ? t('<b>{when}</b>: about {v} ({lo}–{hi})', { when, v: fmt(q.mg, units), lo: fmt(q.lo, units), hi: fmt(q.hi, units) }) : '');
-      html += card('<h2>' + t('Where it may head') + '</h2><div class="est">' + [part(est.h30, t('In 30 min')), part(est.h60, t('In 1 hour'))].filter(Boolean).join(' · ') + '</div>' +
-        '<p class="note">' + esc(t('An estimate from su94r Mini\'s learner, made {ago} from your own past data. Not a reason to dose.', { ago: ago(est.at) })) + '</p>');
+    trendCard += chart({ pts: hist, from, to, low: L.low, high: L.high, units, events, notes: nowNotes, meters: nowMeters, est, last: l, label: t('Glucose for the last {n} hours', { n: S.range }) }) + legend();
+    trendCard += '<div class="segm" role="group" aria-label="' + t('Hours shown') + '" style="margin-top:12px">' + [3, 6, 12, 24].map((hh) => '<button data-range="' + hh + '" aria-pressed="' + (S.range === hh) + '">' + hh + ' h</button>').join('') + '</div>';
+    html += card(trendCard);
+
+    const io = S.recent && S.recent.iob ? S.recent.iob[c.pid] : null;
+    if (io || (est && (est.h30 || est.h60))) {
+      const q30 = est && (est.h30 || est.h60);
+      html += '<div class="oura-tiles">' +
+        '<div class="oura-tile"><span>' + t('Est. IOB') + '</span><b style="color:var(--accent)">' + (io ? esc(io.units + ' u') : '0.0 u') + '</b><small>' + (io && io.last ? esc(clock(io.last.t)) : t('Active rapid')) + '</small></div>' +
+        '<div class="oura-tile"><span>' + t('~30m Estimate') + '</span><b style="color:var(--in)">' + (q30 ? esc(fmt(q30.mg, units) + ' ' + units) : '—') + '</b><small>' + (q30 ? esc(fmt(q30.lo, units) + '–' + fmt(q30.hi, units)) : esc(t('Not a reason to dose.'))) + '</small></div>' +
+        '</div>';
     }
     if (L.sensorStart) {
       const ends = L.sensorStart + ((S.recent && S.recent.sensorDays) || 14) * DAY;
